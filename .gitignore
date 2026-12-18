@@ -1,0 +1,9 @@
+/_build/
+/cover/
+/deps/
+/doc/
+/*.tar
+/.elixir_ls/
+/.env
+/.env.*
+!/.env.example
