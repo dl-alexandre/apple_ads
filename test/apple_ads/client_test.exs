@@ -331,6 +331,96 @@ defmodule AppleAds.ClientTest do
     refute inspect(error) =~ "do-not-expose-header"
   end
 
+  @tag :tmp_dir
+  test "rotating a signing key at the same path forces a fresh exchange", %{
+    opts: opts,
+    tmp_dir: dir
+  } do
+    path = Path.join(dir, "signing.pem")
+    File.write!(path, opts[:private_key])
+    opts = opts |> Keyword.delete(:private_key) |> Keyword.put(:private_key_path, path)
+    assert {:ok, _} = AppleAds.token(opts)
+    assert_receive {:oauth_request, _, first, _}
+    updated = AppleAds.TestKey.generate_private_key()
+    File.write!(path, updated)
+    assert {:ok, _} = AppleAds.token(opts)
+    assert_receive {:oauth_request, _, second, _}
+    refute first["client_secret"] == second["client_secret"]
+
+    assert {true, _, _} =
+             JOSE.JWT.verify_strict(
+               JOSE.JWK.from_pem(updated),
+               ["ES256"],
+               second["client_secret"]
+             )
+  end
+
+  test "account lookup uses the same ID in the path and context", %{opts: opts} do
+    assert {:ok, %{"result" => %{"id" => 123}}} = AppleAds.get_ad_account("123", opts)
+    assert_receive {:api_request, "GET", "/v1/ad-accounts/123", nil, headers}
+    assert header(headers, "x-ap-context") == "adAccountId=123"
+    assert {:error, %Error{code: :invalid_id}} = AppleAds.get_ad_account("123\n", opts)
+  end
+
+  test "a short page with more results does not end a campaign query", %{opts: opts} do
+    assert {:ok, pagination} = Pagination.new(page_size: 10)
+    assert {:ok, query} = Query.new(pagination: pagination)
+
+    assert {:ok, [%{"id" => 1}, %{"id" => 2}, %{"id" => 3}]} =
+             AppleAds.all_campaigns(123, query, opts)
+
+    assert_receive {:api_request, "POST", "/v1/campaigns/query",
+                    %{"pagination" => %{"offset" => 2}}, _}
+  end
+
+  test "unsafe overrides and duplicate status fields fail before OAuth", %{opts: opts} do
+    for override <- [
+          [token_url: "http://example.org/token"],
+          [base_url: "https://example.org"],
+          [req_options: [retry: :transient]],
+          [req_options: [redirect: true]],
+          [req_options: [headers: [{"x-ap-context", "adAccountId=1"}]]]
+        ] do
+      assert {:error, %Error{code: :invalid_config}} =
+               AppleAds.update_campaign(
+                 123,
+                 456,
+                 %{"status" => "PAUSED"},
+                 Keyword.merge(opts, override)
+               )
+    end
+
+    assert {:error, %Error{code: :invalid_request}} =
+             AppleAds.update_campaign(123, 456, %{"status" => "PAUSED", status: "ENABLED"}, opts)
+
+    refute_received {:oauth_request, _, _, _}
+  end
+
+  test "a 401 evicts the bearer token without replaying the update", %{bypass: bypass, opts: opts} do
+    Bypass.expect_once(bypass, "PUT", "/v1/campaigns/456", fn conn ->
+      Plug.Conn.resp(conn, 401, "")
+    end)
+
+    assert {:error, %Error{status: 401}} =
+             AppleAds.update_campaign(123, 456, %{"status" => "PAUSED"}, opts)
+
+    assert_receive {:oauth_request, _, _, _}
+    refute_received {:oauth_request, _, _, _}
+    assert {:ok, _} = AppleAds.me(opts)
+    assert_receive {:oauth_request, _, _, _}
+  end
+
+  test "a write stops at a redirect", %{bypass: bypass, opts: opts} do
+    Bypass.expect_once(bypass, "PUT", "/v1/campaigns/456", fn conn ->
+      conn |> Plug.Conn.put_resp_header("location", "/v1/adgroups/789") |> Plug.Conn.resp(307, "")
+    end)
+
+    assert {:error, %Error{status: 307}} =
+             AppleAds.update_campaign(123, 456, %{"status" => "PAUSED"}, opts)
+
+    refute_received {:api_request, "PUT", "/v1/adgroups/789", _, _}
+  end
+
   test "wraps transport failures without exposing request headers", %{opts: opts, bypass: bypass} do
     assert {:ok, _token} = AppleAds.token(opts)
     Bypass.down(bypass)

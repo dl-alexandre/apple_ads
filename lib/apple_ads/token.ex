@@ -75,11 +75,9 @@ defmodule AppleAds.Token do
   end
 
   defp exchange_config(config) do
-    with :ok <- config_error(Config.validate(config)),
-         {:ok, secret} <- sign_client_secret(config),
-         {:ok, response} <- token_request(config, secret),
-         {:ok, token} <- parse_token_response(response) do
-      {:ok, token}
+    with {:ok, secret} <- sign_client_secret(config),
+         {:ok, response} <- token_request(config, secret) do
+      parse_token_response(response)
     end
   end
 

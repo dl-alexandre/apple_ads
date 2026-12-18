@@ -20,6 +20,9 @@ defmodule AppleAds.TokenCache do
     GenServer.call(__MODULE__, {:fetch, config}, 30_000)
   end
 
+  @doc false
+  def discard(%Token{} = token), do: GenServer.call(__MODULE__, {:discard, token})
+
   @doc "Clear all cached tokens."
   @spec clear() :: :ok
   def clear, do: GenServer.call(__MODULE__, :clear)
@@ -29,8 +32,8 @@ defmodule AppleAds.TokenCache do
 
   @impl true
   def handle_call({:fetch, %Config{} = config}, _from, state) do
-    case cache_key(config) do
-      {:ok, key} ->
+    case prepare(config) do
+      {:ok, key, config} ->
         now = System.system_time(:second)
 
         case Map.get(state, key) do
@@ -50,16 +53,25 @@ defmodule AppleAds.TokenCache do
     end
   end
 
+  def handle_call({:discard, token}, _from, state) do
+    {:reply, :ok, Map.reject(state, fn {_key, cached} -> cached == token end)}
+  end
+
   def handle_call(:clear, _from, _state), do: {:reply, :ok, %{}}
 
-  defp cache_key(config) do
+  defp prepare(config) do
     with :ok <- config_error(Config.validate(config)),
          {:ok, pem} <- Config.private_key_pem(config) do
       material =
-        {config.client_id, config.team_id, config.key_id, pem, config.token_url,
-         config.client_secret_ttl_seconds}
+        {config.client_id, config.team_id, config.key_id, pem, config.base_url, config.token_url,
+         config.client_secret_ttl_seconds, config.req_options[:plug]}
 
-      {:ok, :crypto.hash(:sha256, :erlang.term_to_binary(material))}
+      # Sign with the same key bytes used to identify this entry, even during file rotation.
+      key = :crypto.hash(:sha256, :erlang.term_to_binary(material))
+      {:ok, key, %{config | private_key: pem, private_key_path: nil}}
+    else
+      {:error, _, _} = error -> config_error(error)
+      {:error, _} = error -> error
     end
   end
 

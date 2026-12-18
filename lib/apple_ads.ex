@@ -65,6 +65,14 @@ defmodule AppleAds do
     end
   end
 
+  @doc "Retrieve an ad account under its own X-AP-Context."
+  @spec get_ad_account(integer() | String.t(), opts()) :: api_response()
+  def get_ad_account(ad_account_id, opts \\ []) do
+    with {:ok, id} <- account_id(ad_account_id) do
+      Client.request(:get, "/v1/ad-accounts/#{id}", nil, id, opts)
+    end
+  end
+
   @doc "Query campaigns in an ad account (`POST /v1/campaigns/query`)."
   @spec query_campaigns(integer() | String.t(), Query.t() | map(), opts()) :: api_response()
   def query_campaigns(ad_account_id, query \\ %Query{}, opts \\ []) do
@@ -83,6 +91,7 @@ defmodule AppleAds do
          {:ok, page_size} <- requested_page_size(body) do
       paginated_body =
         body
+        |> Map.delete(:pagination)
         |> Map.put("pagination", %{
           "offset" => 0,
           "pageSize" => page_size,
@@ -168,6 +177,7 @@ defmodule AppleAds do
          {:ok, page_size} <- requested_page_size(body) do
       paginated_body =
         body
+        |> Map.delete(:pagination)
         |> Map.put("pagination", %{
           "offset" => 0,
           "pageSize" => page_size,
@@ -289,7 +299,7 @@ defmodule AppleAds do
         is_integer(total_count) and next_offset >= total_count ->
           {:ok, Enum.reverse(next_acc)}
 
-        length(items) < page_size ->
+        is_nil(total_count) and length(items) < page_size ->
           {:ok, Enum.reverse(next_acc)}
 
         true ->
@@ -307,22 +317,29 @@ defmodule AppleAds do
     end
   end
 
-  defp query_page(%{"result" => items} = response) when is_list(items) do
-    pagination = response["pagination"] || %{}
-    total_count = pagination["totalCount"] || pagination[:total_count]
-    {:ok, items, total_count}
+  defp query_page(%{"result" => items} = response) when is_list(items),
+    do: page_total(items, response["pagination"])
+
+  defp query_page(%{result: items} = response) when is_list(items),
+    do: page_total(items, response[:pagination])
+
+  defp query_page(_response),
+    do: {:error, Error.local(:invalid_api_response, "query response must contain a result array")}
+
+  defp page_total(items, nil), do: {:ok, items, nil}
+
+  defp page_total(items, pagination) when is_map(pagination) do
+    case Map.get(pagination, "totalCount", pagination[:total_count]) do
+      nil -> {:ok, items, nil}
+      count when is_integer(count) and count >= 0 -> {:ok, items, count}
+      _ -> invalid_page()
+    end
   end
 
-  defp query_page(%{result: items} = response) when is_list(items) do
-    pagination = response[:pagination] || %{}
-    total_count = pagination["totalCount"] || pagination[:total_count]
-    {:ok, items, total_count}
-  end
+  defp page_total(_, _), do: invalid_page()
 
-  defp query_page(response),
-    do:
-      {:error,
-       Error.local(:invalid_api_response, "query response must contain a result array", response)}
+  defp invalid_page,
+    do: {:error, Error.local(:invalid_api_response, "invalid pagination metadata")}
 
   defp put_query_offset(body, offset, page_size) do
     pagination =
@@ -336,10 +353,10 @@ defmodule AppleAds do
   end
 
   defp requested_page_size(body) do
-    case get_field(Map.get(body, "pagination", %{}), "pageSize") do
-      size when is_integer(size) and size > 0 ->
-        {:ok, size}
-
+    with pagination when is_map(pagination) <- get_field(body, "pagination"),
+         size when is_integer(size) and size > 0 <- get_field(pagination, "pageSize") do
+      {:ok, size}
+    else
       _ ->
         {:error,
          Error.local(
@@ -366,7 +383,7 @@ defmodule AppleAds do
     do: {:error, Error.local(:invalid_id, "#{field} must be a positive integer or digit string")}
 
   defp validate_id_string(value, field) do
-    if Regex.match?(~r/^[1-9][0-9]*$/, value),
+    if Regex.match?(~r/\A[1-9][0-9]*\z/, value),
       do: {:ok, value},
       else: {:error, Error.local(:invalid_id, "#{field} must contain only a positive numeric ID")}
   end

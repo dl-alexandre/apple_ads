@@ -24,7 +24,7 @@ defmodule AppleAds.Pagination do
       fetch_total_count: Keyword.get(opts, :fetch_total_count)
     }
 
-    validate(pagination, :query)
+    with :ok <- validate(pagination, :query), do: {:ok, pagination}
   end
 
   @doc false

@@ -95,9 +95,8 @@ defmodule AppleAds.ReportRequest do
          :ok <- validate_list(value(request, "filters"), :filters),
          :ok <- validate_list(value(request, "sorting"), :sorting),
          :ok <- validate_list(value(request, "fields"), :fields),
-         :ok <- validate_list(value(request, "groupBy"), :group_by),
-         :ok <- validate_pagination(value(request, "pagination")) do
-      :ok
+         :ok <- validate_list(value(request, "groupBy"), :group_by) do
+      validate_pagination(value(request, "pagination"))
     end
   end
 
@@ -110,9 +109,8 @@ defmodule AppleAds.ReportRequest do
     with {:ok, start_day} <- date(start_date, "start"),
          {:ok, end_day} <- date(end_date, "end"),
          :ok <- validate_order(start_day, end_day),
-         :ok <- validate_time_zone(time_zone),
-         :ok <- validate_granularity(granularity) do
-      :ok
+         :ok <- validate_time_zone(time_zone) do
+      validate_granularity(granularity)
     end
   end
 

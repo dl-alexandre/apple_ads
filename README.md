@@ -34,6 +34,8 @@ You can pass `private_key: pem_contents` instead of `private_key_path`. The clie
 
 Every public function accepts per-call overrides for `client_id`, `team_id`, `key_id`, `private_key`, `private_key_path`, `client_secret_ttl_seconds`, `base_url`, `token_url`, and `req_options`.
 
+For local tests, override both URLs with endpoints on the same loopback server. Production requests use the Apple endpoints above. Supported `req_options` include `:receive_timeout` and `:pool_timeout` in milliseconds, a test `:plug`, and explicit `retry: false` and `redirect: false`. A 401 clears the rejected token for the next call. The client never replays the operation automatically.
+
 ## Identify your organization and accounts
 
 The API exposes authenticated user details and accessible accounts; organization details are retrieved by ID. It does not expose a list-organizations endpoint.
@@ -42,6 +44,7 @@ The API exposes authenticated user details and accessible accounts; organization
 {:ok, %{"result" => %{"userId" => user_id, "orgId" => org_id}}} = AppleAds.me()
 {:ok, %{"result" => %{"acls" => accounts}}} = AppleAds.user_acl()
 {:ok, %{"result" => organization}} = AppleAds.get_org(org_id)
+{:ok, %{"result" => account}} = AppleAds.get_ad_account(123_456_789)
 ```
 
 The account IDs in the ACL response are used to scope campaign, ad group, and report calls. Every scoped operation requires the account ID explicitly and sends the documented `X-AP-Context: adAccountId=<id>` header.
@@ -144,6 +147,7 @@ mix hex.audit
 mix format --check-formatted
 mix compile --warnings-as-errors
 mix test
+mix credo --strict
 mix docs
 mix hex.build
 ```

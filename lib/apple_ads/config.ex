@@ -6,11 +6,11 @@ defmodule AppleAds.Config do
   per-call keyword overrides. The private key may be supplied inline or read
   from `private_key_path`; its value and path are excluded from Inspect output.
 
-  `base_url`, `token_url`, and `req_options` are intended for custom HTTP
-  adapters, local mocks, and timeout or transport configuration.
+  Both endpoints can be overridden together for loopback tests. Transport
+  options cannot override authentication, redirect handling, or retry policy.
   """
 
-  @derive {Inspect, except: [:private_key, :private_key_path]}
+  @derive {Inspect, except: [:private_key, :private_key_path, :req_options]}
 
   @default_base_url "https://api.ads.apple.com"
   @default_token_url "https://appleid.apple.com/auth/oauth2/token"
@@ -67,11 +67,9 @@ defmodule AppleAds.Config do
          :ok <- required(config.team_id, :team_id),
          :ok <- required(config.key_id, :key_id),
          :ok <- validate_private_key(config),
-         :ok <- validate_url(config.base_url, :base_url),
-         :ok <- validate_url(config.token_url, :token_url),
-         :ok <- validate_ttl(config.client_secret_ttl_seconds),
-         :ok <- validate_req_options(config.req_options) do
-      :ok
+         :ok <- validate_endpoints(config),
+         :ok <- validate_ttl(config.client_secret_ttl_seconds) do
+      validate_req_options(config.req_options)
     end
   end
 
@@ -113,18 +111,35 @@ defmodule AppleAds.Config do
     end
   end
 
-  defp validate_url(value, key) when is_binary(value) do
-    case URI.parse(value) do
-      %URI{scheme: scheme, host: host} when scheme in ["http", "https"] and is_binary(host) ->
-        :ok
+  defp validate_endpoints(%{base_url: url, token_url: @default_token_url})
+       when url in [@default_base_url, @default_base_url <> "/"], do: :ok
 
+  defp validate_endpoints(%{base_url: url, token_url: token_url}) do
+    with {:ok, %URI{path: path} = api} when path in [nil, "", "/"] <- loopback(url),
+         {:ok, token} <- loopback(token_url),
+         true <- %{api | path: token.path} == token do
+      :ok
+    else
       _ ->
-        {:error, :invalid_config, ":#{key} must be an absolute HTTP or HTTPS URL"}
+        {:error, :invalid_config, "use the Apple Ads endpoints or a single loopback test server"}
     end
   end
 
-  defp validate_url(_value, key),
-    do: {:error, :invalid_config, ":#{key} must be an absolute HTTP or HTTPS URL"}
+  defp loopback(url) when is_binary(url) do
+    case URI.new(url) do
+      {:ok,
+       %URI{scheme: scheme, host: host, port: port, userinfo: nil, query: nil, fragment: nil} =
+           uri}
+      when scheme in ["http", "https"] and host in ["localhost", "127.0.0.1", "::1"] and
+             port in 1..65_535 ->
+        {:ok, uri}
+
+      _ ->
+        :error
+    end
+  end
+
+  defp loopback(_), do: :error
 
   defp validate_ttl(ttl) when is_integer(ttl) and ttl > 0 and ttl < @max_client_secret_ttl,
     do: :ok
@@ -134,12 +149,19 @@ defmodule AppleAds.Config do
       {:error, :invalid_config,
        ":client_secret_ttl_seconds must be positive and less than 180 days"}
 
-  defp validate_req_options(options) when is_list(options) do
-    if Keyword.keyword?(options),
-      do: :ok,
-      else: {:error, :invalid_config, ":req_options must be a keyword list"}
+  defp validate_req_options(options) do
+    if Keyword.keyword?(options) and Enum.all?(options, &safe_option?/1) do
+      :ok
+    else
+      {:error, :invalid_config, "unsupported or unsafe :req_options"}
+    end
   end
 
-  defp validate_req_options(_),
-    do: {:error, :invalid_config, ":req_options must be a keyword list"}
+  defp safe_option?({key, false}) when key in [:redirect, :retry], do: true
+
+  defp safe_option?({key, ms}) when key in [:receive_timeout, :pool_timeout],
+    do: is_integer(ms) and ms > 0
+
+  defp safe_option?({:plug, _}), do: true
+  defp safe_option?(_), do: false
 end

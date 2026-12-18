@@ -9,6 +9,7 @@ defmodule AppleAds.TestServer do
     {"GET", "/v1/me"},
     {"GET", "/v1/acls"},
     {"GET", "/v1/orgs/23"},
+    {"GET", "/v1/ad-accounts/123"},
     {"POST", "/v1/campaigns/query"},
     {"POST", "/v1/campaigns"},
     {"PUT", "/v1/campaigns/456"},
@@ -44,6 +45,16 @@ defmodule AppleAds.TestServer do
       {"GET", "/v1/orgs/23"} ->
         api_response(conn, owner, %{"result" => %{"id" => 23, "name" => "Test Org"}})
 
+      {"GET", "/v1/ad-accounts/123"} ->
+        api_response(conn, owner, %{"result" => %{"id" => 123}})
+
+      _ ->
+        campaign_request(conn, owner)
+    end
+  end
+
+  defp campaign_request(conn, owner) do
+    case {conn.method, conn.request_path} do
       {"POST", "/v1/campaigns/query"} ->
         campaigns_query(conn, owner)
 
@@ -70,19 +81,7 @@ defmodule AppleAds.TestServer do
       {"DELETE", "/v1/adgroups/789"} ->
         api_response(conn, owner, %{"result" => %{"id" => 789, "deleted" => true}})
 
-      {"POST", "/v1/reports/apps/adgroups/query"} ->
-        api_response(conn, owner, %{
-          "result" => %{"rows" => []},
-          "pagination" => %{"offset" => 0, "pageSize" => 100}
-        })
-
-      {"POST", "/v1/reports/business-brands/adgroups/query"} ->
-        api_response(conn, owner, %{
-          "result" => %{"rows" => []},
-          "pagination" => %{"offset" => 0, "pageSize" => 100}
-        })
-
-      {"POST", "/v1/reports/business-brands/campaigns/query"} ->
+      {"POST", "/v1/reports/" <> _} ->
         api_response(conn, owner, %{
           "result" => %{"rows" => []},
           "pagination" => %{"offset" => 0, "pageSize" => 100}
