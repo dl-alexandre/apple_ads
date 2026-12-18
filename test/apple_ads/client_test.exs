@@ -337,6 +337,7 @@ defmodule AppleAds.ClientTest do
     tmp_dir: dir
   } do
     path = Path.join(dir, "signing.pem")
+    on_exit(fn -> File.rm(path) end)
     File.write!(path, opts[:private_key])
     opts = opts |> Keyword.delete(:private_key) |> Keyword.put(:private_key_path, path)
     assert {:ok, _} = AppleAds.token(opts)
