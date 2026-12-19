@@ -48,6 +48,12 @@ defmodule AppleAds.TestServer do
       {"GET", "/v1/ad-accounts/123"} ->
         api_response(conn, owner, %{"result" => %{"id" => 123}})
 
+      {"POST", "/v1/reports/" <> _} ->
+        api_response(conn, owner, %{
+          "result" => %{"rows" => []},
+          "pagination" => %{"offset" => 0, "pageSize" => 100}
+        })
+
       _ ->
         campaign_request(conn, owner)
     end
@@ -80,12 +86,6 @@ defmodule AppleAds.TestServer do
 
       {"DELETE", "/v1/adgroups/789"} ->
         api_response(conn, owner, %{"result" => %{"id" => 789, "deleted" => true}})
-
-      {"POST", "/v1/reports/" <> _} ->
-        api_response(conn, owner, %{
-          "result" => %{"rows" => []},
-          "pagination" => %{"offset" => 0, "pageSize" => 100}
-        })
 
       _ ->
         json_response(conn, 404, %{"error" => %{"code" => "NOT_FOUND"}})

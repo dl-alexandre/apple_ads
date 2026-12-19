@@ -57,24 +57,26 @@ defmodule AppleAds.Pagination do
          "pagination must be a map or AppleAds.Pagination"
        )}
 
-  defp validate_values(offset, page_size, fetch_total_count, kind) do
-    cond do
-      not (is_integer(offset) and offset >= 0) ->
-        invalid("pagination offset must be a non-negative integer")
-
-      page_size != nil and not (is_integer(page_size) and page_size > 0) ->
-        invalid("pagination page_size must be a positive integer")
-
-      kind == :report and is_integer(page_size) and page_size > 5_000 ->
-        invalid("report pagination page_size cannot exceed 5000")
-
-      fetch_total_count != nil and not is_boolean(fetch_total_count) ->
-        invalid("pagination fetch_total_count must be a boolean")
-
-      true ->
-        :ok
+  defp validate_values(offset, page_size, fetch_total_count, kind)
+       when is_integer(offset) and offset >= 0 do
+    with :ok <- validate_page_size(page_size, kind) do
+      validate_total_count(fetch_total_count)
     end
   end
+
+  defp validate_values(_, _, _, _),
+    do: invalid("pagination offset must be a non-negative integer")
+
+  defp validate_page_size(nil, _kind), do: :ok
+
+  defp validate_page_size(size, :report) when is_integer(size) and size > 5_000,
+    do: invalid("report pagination page_size cannot exceed 5000")
+
+  defp validate_page_size(size, _kind) when is_integer(size) and size > 0, do: :ok
+  defp validate_page_size(_, _), do: invalid("pagination page_size must be a positive integer")
+
+  defp validate_total_count(value) when is_nil(value) or is_boolean(value), do: :ok
+  defp validate_total_count(_), do: invalid("pagination fetch_total_count must be a boolean")
 
   defp invalid(message), do: {:error, AppleAds.Error.local(:invalid_pagination, message)}
 

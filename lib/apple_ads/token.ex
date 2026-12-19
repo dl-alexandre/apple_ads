@@ -117,10 +117,10 @@ defmodule AppleAds.Token do
   end
 
   defp parse_token_response(body) when is_map(body) do
-    value = body["access_token"] || body[:access_token]
-    token_type = body["token_type"] || body[:token_type]
-    scope = body["scope"] || body[:scope]
-    expires_in = body["expires_in"] || body[:expires_in]
+    value = token_field(body, :access_token)
+    token_type = token_field(body, :token_type)
+    scope = token_field(body, :scope)
+    expires_in = token_field(body, :expires_in)
 
     cond do
       not (is_binary(value) and value != "") ->
@@ -157,6 +157,8 @@ defmodule AppleAds.Token do
 
   defp parse_token_response(_body),
     do: {:error, Error.local(:invalid_token_response, "OAuth response must be a JSON object")}
+
+  defp token_field(body, key), do: body[Atom.to_string(key)] || body[key]
 
   defp config_error(:ok), do: :ok
   defp config_error({:error, code, message}), do: {:error, Error.local(code, message)}

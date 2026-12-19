@@ -42,10 +42,7 @@ defmodule AppleAds.TokenCache do
             {:reply, {:ok, token}, state}
 
           _expired_or_missing ->
-            case Token.exchange(config) do
-              {:ok, token} -> {:reply, {:ok, token}, Map.put(state, key, token)}
-              {:error, _} = error -> {:reply, error, state}
-            end
+            refresh_token(config, key, state)
         end
 
       {:error, _} = error ->
@@ -58,6 +55,13 @@ defmodule AppleAds.TokenCache do
   end
 
   def handle_call(:clear, _from, _state), do: {:reply, :ok, %{}}
+
+  defp refresh_token(config, key, state) do
+    case Token.exchange(config) do
+      {:ok, token} -> {:reply, {:ok, token}, Map.put(state, key, token)}
+      {:error, _} = error -> {:reply, error, state}
+    end
+  end
 
   defp prepare(config) do
     with :ok <- config_error(Config.validate(config)),
